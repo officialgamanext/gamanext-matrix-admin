@@ -13,6 +13,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const isLoginPage = pathname === "/login";
+  const isPublicInvoicePage = /^\/customers\/invoices\/[^/]+$/.test(pathname || "");
+  const isPublicRoute = isLoginPage || isPublicInvoicePage;
 
   useEffect(() => {
     async function loadLogo() {
@@ -28,7 +30,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading) {
-      if (!user && !isLoginPage) {
+      if (!user && !isPublicRoute) {
         // Not logged in -> redirect to /login
         const redirectUrl = `/login${pathname !== "/" ? `?returnUrl=${encodeURIComponent(pathname)}` : ""}`;
         router.replace(redirectUrl);
@@ -37,7 +39,12 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         router.replace("/");
       }
     }
-  }, [user, loading, isLoginPage, pathname, router]);
+  }, [user, loading, isLoginPage, isPublicRoute, pathname, router]);
+
+  // If on public invoice page, render children directly without authentication
+  if (isPublicInvoicePage) {
+    return <>{children}</>;
+  }
 
   // If on login page, render children directly
   if (isLoginPage) {

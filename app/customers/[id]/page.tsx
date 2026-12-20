@@ -58,13 +58,7 @@ import {
   Share2,
   Globe,
   QrCode,
-  Download,
-  RotateCw,
-  Loader2,
-  Sparkles,
 } from "lucide-react";
-import PrintableInvoice from "../../components/PrintableInvoice";
-import { generateAndUploadInvoicePdf, downloadInvoicePdf } from "@/lib/invoicePdf";
 
 export default function CustomerDetailPage({
   params,
@@ -77,11 +71,6 @@ export default function CustomerDetailPage({
 
   // Active Tab: 'profile' | 'works' | 'invoices'
   const [activeTab, setActiveTab] = useState<"profile" | "works" | "invoices">("profile");
-
-  // Cloudinary PDF Generation States
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
-  const [invoiceToRender, setInvoiceToRender] = useState<CustomerInvoice | null>(null);
-  const [generateStatus, setGenerateStatus] = useState<string | null>(null);
 
   // Main Data States
   const [customer, setCustomer] = useState<CustomerData | null>(null);
@@ -185,9 +174,6 @@ export default function CustomerDetailPage({
     notes: "Thank you for your business.\nWe appreciate your trust in Gamanext.",
     terms: DEFAULT_COMPANY_SETTINGS.termsAndConditions,
   });
-
-  // Invoice Preview Modal
-  const [previewInvoice, setPreviewInvoice] = useState<CustomerInvoice | null>(null);
 
   // WhatsApp Share Modal
   const [whatsappInvoice, setWhatsappInvoice] = useState<CustomerInvoice | null>(null);
@@ -585,96 +571,10 @@ export default function CustomerDetailPage({
     if (!confirm("Are you sure you want to delete this invoice?")) return;
     try {
       await deleteCustomerInvoiceFromStorage(id);
-      if (previewInvoice?.id === id) setPreviewInvoice(null);
       await loadData();
     } catch (err) {
       console.error("Failed to delete invoice:", err);
     }
-  };
-
-  const handlePrintInvoice = (inv: CustomerInvoice) => {
-    const originalTitle = document.title;
-    const rawBusinessName = inv.customerDetails?.businessName || inv.customerDetails?.name || "Client";
-    const cleanBusinessName = rawBusinessName.replace(/\s+/g, "");
-    const invoiceNumber = inv.invoiceNumber || "INV";
-    const filename = `${cleanBusinessName}-${invoiceNumber}`;
-
-    document.title = filename;
-
-    const restoreTitle = () => {
-      document.title = originalTitle;
-      window.removeEventListener("afterprint", restoreTitle);
-    };
-
-    window.addEventListener("afterprint", restoreTitle);
-    window.print();
-    setTimeout(restoreTitle, 2000);
-  };
-
-  const handleGeneratePdf = async (inv: CustomerInvoice) => {
-    if (generatingId) return;
-    const invId = inv.id || "current";
-    setGeneratingId(invId);
-    setGenerateStatus("Generating PDF...");
-
-    try {
-      let targetEl: HTMLElement | null = null;
-
-      if (previewInvoice && previewInvoice.id === inv.id) {
-        targetEl = document.getElementById("printable-invoice");
-      } else {
-        setInvoiceToRender(inv);
-        // Allow the off-screen invoice container to render
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        targetEl = document.getElementById("hidden-printable-invoice");
-      }
-
-      if (!targetEl) {
-        throw new Error("Unable to locate invoice document for PDF export.");
-      }
-
-      setGenerateStatus("Uploading to Cloudinary...");
-      const { secureUrl, publicId } = await generateAndUploadInvoicePdf(inv, targetEl);
-
-      const updatedInv: CustomerInvoice = {
-        ...inv,
-        pdfUrl: secureUrl,
-        pdfPublicId: publicId,
-      };
-
-      await saveCustomerInvoiceToStorage(updatedInv);
-
-      setInvoices((prev) =>
-        prev.map((item) => (item.id === inv.id ? updatedInv : item))
-      );
-
-      if (previewInvoice && previewInvoice.id === inv.id) {
-        setPreviewInvoice(updatedInv);
-      }
-
-      setGenerateStatus("Saved!");
-      setTimeout(() => setGenerateStatus(null), 2500);
-    } catch (err: any) {
-      console.error("PDF generation/upload failed:", err);
-      alert(`Error generating PDF: ${err.message || err}`);
-    } finally {
-      setGeneratingId(null);
-      setInvoiceToRender(null);
-    }
-  };
-
-  const handleDownloadPdf = async (inv: CustomerInvoice) => {
-    if (!inv.pdfUrl) {
-      alert("No generated PDF found. Please generate the PDF first.");
-      return;
-    }
-    const rawBusinessName =
-      inv.customerDetails?.businessName ||
-      inv.customerDetails?.name ||
-      "Client";
-    const cleanBusinessName = rawBusinessName.replace(/\s+/g, "");
-    const filename = `${cleanBusinessName}-${inv.invoiceNumber || "INV"}`;
-    await downloadInvoicePdf(inv.pdfUrl, filename);
   };
 
   // --- WHATSAPP SHARE HANDLERS ---
@@ -1291,54 +1191,14 @@ export default function CustomerDetailPage({
                       </div>
 
                       <div className="flex items-center space-x-1.5 pl-3 border-l border-gray-200">
-                        {inv.pdfUrl ? (
-                          <div className="flex items-center space-x-1">
-                            <button
-                              onClick={() => handleDownloadPdf(inv)}
-                              className="p-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors flex items-center justify-center"
-                              title="Download Invoice PDF"
-                              aria-label="Download Invoice PDF"
-                            >
-                              <Download className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => handleGeneratePdf(inv)}
-                              disabled={generatingId === inv.id}
-                              className="p-2 text-gray-500 hover:text-[#0B4FBA] hover:bg-blue-50 rounded-lg transition-colors flex items-center justify-center disabled:opacity-60"
-                              title="Regenerate PDF in Cloudinary"
-                              aria-label="Regenerate PDF"
-                            >
-                              <RotateCw
-                                className={`w-4 h-4 ${
-                                  generatingId === inv.id ? "animate-spin text-[#0B4FBA]" : ""
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => handleGeneratePdf(inv)}
-                            disabled={generatingId === inv.id}
-                            className="p-2 bg-[#0B4FBA] hover:bg-[#083c8d] text-white rounded-lg transition-colors flex items-center justify-center disabled:opacity-60"
-                            title="Generate PDF & Save to Cloudinary"
-                            aria-label="Generate PDF"
-                          >
-                            {generatingId === inv.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Sparkles className="w-4 h-4" />
-                            )}
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => setPreviewInvoice(inv)}
+                        <Link
+                          href={`/customers/invoices/${inv.id || inv.invoiceNumber}`}
                           className="p-2 text-[#0B4FBA] bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center justify-center"
-                          title="Preview / Print Invoice"
-                          aria-label="Preview Invoice"
+                          title="View A4 Invoice & Download PDF"
+                          aria-label="View Invoice"
                         >
                           <Eye className="w-4 h-4" />
-                        </button>
+                        </Link>
 
                         <button
                           onClick={() => handleOpenEditInvoice(inv)}
@@ -1913,106 +1773,6 @@ export default function CustomerDetailPage({
               </div>
             </form>
           </div>
-        </div>
-      )}
-
-      {/* PRINTABLE INVOICE PREVIEW MODAL */}
-      {previewInvoice && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex flex-col items-center justify-start p-2 sm:p-4 overflow-y-auto print:static print:inset-auto print:p-0 print:m-0 print:bg-white print:backdrop-blur-none print:overflow-visible">
-          <div className="bg-white rounded-xl shadow-2xl border border-gray-300 w-full max-w-4xl my-2 sm:my-6 overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in print:max-h-none print:my-0 print:shadow-none print:border-none print:max-w-none print:w-full print:m-0 print:rounded-none print:overflow-visible print:transform-none">
-            {/* Modal Header Bar (Always visible & Sticky at Top) */}
-            <div className="sticky top-0 z-30 shrink-0 flex items-center justify-between px-6 py-3 bg-gray-900 text-white select-none shadow-md print:hidden">
-              <div className="flex items-center space-x-2">
-                <Receipt className="w-4 h-4 text-emerald-400" />
-                <span className="text-xs font-bold">Printable Tax Invoice - #{previewInvoice.invoiceNumber}</span>
-                {previewInvoice.pdfUrl && (
-                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-medium ml-2">
-                    PDF Ready
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center space-x-2">
-                {/* Cloudinary PDF Generation / Download Controls */}
-                {previewInvoice.pdfUrl ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadPdf(previewInvoice)}
-                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md flex items-center space-x-1.5 transition shadow-xs"
-                      title="Download Invoice PDF"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download PDF</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleGeneratePdf(previewInvoice)}
-                      disabled={Boolean(generatingId)}
-                      className="px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-medium rounded-md flex items-center space-x-1 transition disabled:opacity-50"
-                      title="Regenerate PDF in Cloudinary"
-                    >
-                      <RotateCw className={`w-3.5 h-3.5 ${generatingId ? "animate-spin" : ""}`} />
-                      <span>{generatingId ? "Generating..." : "Regenerate"}</span>
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleGeneratePdf(previewInvoice)}
-                    disabled={Boolean(generatingId)}
-                    className="px-3 py-1 bg-[#0B4FBA] hover:bg-[#083c8d] text-white text-xs font-semibold rounded-md flex items-center space-x-1.5 transition shadow-xs disabled:opacity-50"
-                    title="Generate PDF and upload to Cloudinary"
-                  >
-                    {generatingId ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{generateStatus || "Generating..."}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate PDF</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => handlePrintInvoice(previewInvoice)}
-                  className="px-3 py-1 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-md flex items-center space-x-1 transition"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenWhatsapp(previewInvoice)}
-                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md flex items-center space-x-1 transition"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>WhatsApp</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewInvoice(null)}
-                  className="p-1 text-gray-400 hover:text-white"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Printable Invoice Component */}
-            <PrintableInvoice invoice={previewInvoice} id="printable-invoice" />
-          </div>
-        </div>
-      )}
-
-      {/* Hidden Off-Screen Invoice Container for Instant PDF Generation */}
-      {invoiceToRender && (
-        <div className="fixed left-[-9999px] top-0 pointer-events-none z-[-100] w-[800px] bg-white">
-          <PrintableInvoice invoice={invoiceToRender} id="hidden-printable-invoice" />
         </div>
       )}
 

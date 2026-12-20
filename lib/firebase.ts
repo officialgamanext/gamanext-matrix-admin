@@ -5,6 +5,7 @@ import {
   collection,
   addDoc,
   getDocs,
+  getDoc,
   deleteDoc,
   updateDoc,
   doc,
@@ -2116,6 +2117,25 @@ export async function getCustomerInvoicesFromStorage(
     }
   }
   return customerId ? SEED_INVOICES.filter((inv) => inv.customerId === customerId) : SEED_INVOICES;
+}
+
+export async function getCustomerInvoiceByIdFromStorage(
+  invoiceId: string
+): Promise<CustomerInvoice | null> {
+  try {
+    if (invoiceId && !invoiceId.startsWith("inv-")) {
+      const docSnap = await getDoc(doc(db, "customer_invoices", invoiceId));
+      if (docSnap.exists()) {
+        return { ...docSnap.data(), id: docSnap.id } as CustomerInvoice;
+      }
+    }
+  } catch (e) {}
+
+  const all = await getCustomerInvoicesFromStorage();
+  return (
+    all.find((inv) => inv.id === invoiceId || inv.invoiceNumber === invoiceId) ||
+    null
+  );
 }
 
 export async function saveCustomerInvoiceToStorage(
